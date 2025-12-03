@@ -23,7 +23,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
 
     objetivo = solver.Objective()
     for j in range(num_padroes):
-        objetivo.SetCoefficient(variaveis[j], 1)
+        objetivo.SetCoefficient(variaveis[j], desperdicios[j])
     objetivo.SetMinimization()
 
     for i in range(num_itens):
@@ -32,6 +32,23 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
             restricao.SetCoefficient(variaveis[j], padroes[j][i])
 
     status = solver.Solve()
+
+    desperdicio_minimo = None
+    if status == pywraplp.Solver.OPTIMAL:
+        desperdicio_minimo = sum(
+            desperdicios[j] * variaveis[j].solution_value() for j in range(num_padroes)
+        )
+
+        cons_desperdicio = solver.Constraint(desperdicio_minimo, desperdicio_minimo)
+        for j in range(num_padroes):
+            cons_desperdicio.SetCoefficient(variaveis[j], desperdicios[j])
+
+        objetivo.Clear()
+        for j in range(num_padroes):
+            objetivo.SetCoefficient(variaveis[j], 1)
+        objetivo.SetMinimization()
+
+        status = solver.Solve()
 
     resultado = {
         'status': status,
@@ -42,7 +59,8 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         'num_itens': num_itens,
         'demandas': demandas,
         'tam_cortes': tam_cortes,
-        'tam_barra': tam_barra
+        'tam_barra': tam_barra,
+        'desperdicio_minimo': desperdicio_minimo
     }
 
     return resultado
@@ -60,7 +78,11 @@ def exibir_modelo(resultado):
     print("Minimizar:")
     termos_fo = []
     for j in range(len(padroes)):
-        termos_fo.append(f"x{j+1}")
+        desperdicio_unitario = desperdicios[j]
+        if desperdicio_unitario > 0:
+            termos_fo.append(f"{desperdicio_unitario}x{j+1}")
+        else:
+            termos_fo.append(f"0x{j+1}")
     print("  " + " + ".join(termos_fo))
 
     print("\nSujeito a:")
@@ -86,6 +108,7 @@ def exibir_solucao(resultado):
     desperdicios = resultado['desperdicios']
     tam_barra = resultado['tam_barra']
     tam_cortes = resultado['tam_cortes']
+    desperdicio_minimo = resultado.get('desperdicio_minimo')
 
     if status == pywraplp.Solver.OPTIMAL:
         print("\n--- SOLUCAO OTIMA ENCONTRADA ---\n")
@@ -117,7 +140,11 @@ def exibir_solucao(resultado):
 
         print(f"Total de barras utilizadas: {total_barras}")
         print(f"Desperdicio total: {total_desperdicio}m")
-        print(f"Valor da funcao objetivo: {solver.Objective().Value()}")
+        if desperdicio_minimo is not None:
+            print(f"Desperdicio minimo garantido pelo modelo: {desperdicio_minimo}m")
+            print(f"Total de barras minimizado sob esse desperdicio: {solver.Objective().Value()}")
+        else:
+            print(f"Valor da funcao objetivo (desperdicio total): {total_desperdicio}")
 
     elif status == pywraplp.Solver.FEASIBLE:
         print("\nSolucao viavel encontrada (nao otima).")
