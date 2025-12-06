@@ -26,7 +26,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
     nos_explorados = 0
 
     while fila:
-        # Pega o próximo nó da fila (DFS = pop, BFS = popleft)
+        # Pega o próximo nó da fila 
         restricoes_adicionais = fila.pop() 
         
         nos_explorados += 1
@@ -63,7 +63,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         
         # Resolve o problema relaxado
         status = solver.Solve()
-    # Poda por inviabilidade
+        # Poda por inviabilidade
         if status != pywraplp.Solver.OPTIMAL:
             continue
         
