@@ -1,54 +1,139 @@
 from ortools.linear_solver import pywraplp
 
 def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
-    solver = pywraplp.Solver.CreateSolver('SCIP')
-
-    if not solver:
-        return None
 
     num_padroes = len(padroes)
     num_itens = len(tam_cortes)
-
     limite_superior = sum(demandas)
 
-    variaveis = []
-    for j in range(num_padroes):
-        variaveis.append(solver.IntVar(0, limite_superior, f'x{j+1}'))
-
+    # Calcula desperdícios dos padrões
     desperdicios = []
     for padrao in padroes:
         total_usado = sum(padrao[i] * tam_cortes[i] for i in range(num_itens))
         desperdicio = tam_barra - total_usado
         desperdicios.append(desperdicio)
 
-    objetivo = solver.Objective()
-    for j in range(num_padroes):
-        objetivo.SetCoefficient(variaveis[j], desperdicios[j])
-    objetivo.SetMinimization()
+    # Melhor solução encontrada
+    melhor_solucao = None
+    melhor_valor = float('inf')
 
-    for i in range(num_itens):
-        restricao = solver.Constraint(demandas[i], solver.infinity())
+    # Fila de nós a explorar: cada elemento é uma lista de restrições adicionais
+    # Cada restrição adicional é uma tupla: (indice_variavel, tipo, valor)
+    # tipo: 'floor' para <= ou 'ceil' para >=
+    fila = []  # Usa lista simples como pilha
+    fila.append([])  # Começa com nó raiz (sem restrições adicionais)
+    
+    nos_explorados = 0
+
+    while fila:
+        # Pega o próximo nó da fila (DFS = pop, BFS = popleft)
+        restricoes_adicionais = fila.pop() 
+        
+        nos_explorados += 1
+        solver = pywraplp.Solver.CreateSolver('GLOP')
+        if not solver:
+            continue
+
+        variaveis = []
         for j in range(num_padroes):
-            restricao.SetCoefficient(variaveis[j], padroes[j][i])
-
-    status = solver.Solve()
-
-    desperdicio_minimo = None
-    if status == pywraplp.Solver.OPTIMAL:
-        desperdicio_minimo = sum(
-            desperdicios[j] * variaveis[j].solution_value() for j in range(num_padroes)
-        )
-
-        cons_desperdicio = solver.Constraint(desperdicio_minimo, desperdicio_minimo)
+            variaveis.append(solver.NumVar(0, limite_superior, f'x{j+1}'))
+        
+        # Função objetivo
+        objetivo = solver.Objective()
         for j in range(num_padroes):
-            cons_desperdicio.SetCoefficient(variaveis[j], desperdicios[j])
-
-        objetivo.Clear()
-        for j in range(num_padroes):
-            objetivo.SetCoefficient(variaveis[j], 1)
+            objetivo.SetCoefficient(variaveis[j], desperdicios[j])
         objetivo.SetMinimization()
-
+        
+        # Restrições básicas de demanda
+        for i in range(num_itens):
+            restricao = solver.Constraint(demandas[i], solver.infinity())
+            for j in range(num_padroes):
+                restricao.SetCoefficient(variaveis[j], padroes[j][i])
+        
+        # Adiciona restrições adicionais do Branch and Bound
+        for (indice_var, tipo, valor) in restricoes_adicionais:
+            if tipo == 'floor':
+                # x_j <= valor
+                restricao = solver.Constraint(-solver.infinity(), valor)
+                restricao.SetCoefficient(variaveis[indice_var], 1)
+            elif tipo == 'ceil':
+                # x_j >= valor
+                restricao = solver.Constraint(valor, solver.infinity())
+                restricao.SetCoefficient(variaveis[indice_var], 1)
+        
+        # Resolve o problema relaxado
         status = solver.Solve()
+    # Poda por inviabilidade
+        if status != pywraplp.Solver.OPTIMAL:
+            continue
+        
+        valor_objetivo = objetivo.Value()
+        
+        # Poda por limitante
+        if valor_objetivo >= melhor_valor:
+            continue
+        
+        # Verifica se a solução é inteira
+        solucao = [variaveis[j].solution_value() for j in range(num_padroes)]
+        eh_inteira = True
+        indice_fracionario = -1
+        max_fracao = 0
+        
+        for j in range(num_padroes):
+            valor = solucao[j]
+            # Calcula a parte fracionária manualmente
+            parte_inteira = int(valor)
+            fracao = valor - parte_inteira
+            if fracao < 0:
+                fracao = -fracao
+            
+            if fracao > 1e-6:  # Tolerância para considerar não-inteiro
+                eh_inteira = False
+                # Seleciona a variável com maior parte fracionária
+                if fracao > max_fracao:
+                    max_fracao = fracao
+                    indice_fracionario = j
+        
+        if eh_inteira:
+            # Encontrou solução inteira viável
+            if valor_objetivo < melhor_valor:
+                melhor_valor = valor_objetivo
+                melhor_solucao = solucao.copy()
+                print(f"Nova melhor solução encontrada! Valor: {melhor_valor:.2f}")
+        else:
+            # Branching: cria dois novos nós
+            valor_fracionario = solucao[indice_fracionario]
+            
+            # Função floor: retorna a parte inteira inferior
+            floor_valor = int(valor_fracionario)
+            # Função ceil: retorna a parte inteira superior
+            ceil_valor = floor_valor + 1 if valor_fracionario > floor_valor else floor_valor
+            
+            # Nó filho 1: x_j <= floor(valor_fracionario)
+            novas_restricoes_floor = restricoes_adicionais.copy()
+            novas_restricoes_floor.append((indice_fracionario, 'floor', floor_valor))
+            fila.append(novas_restricoes_floor)
+            
+            # Nó filho 2: x_j >= ceil(valor_fracionario)
+            novas_restricoes_ceil = restricoes_adicionais.copy()
+            novas_restricoes_ceil.append((indice_fracionario, 'ceil', ceil_valor))
+            fila.append(novas_restricoes_ceil)
+    
+    print(f"\nBranch and Bound concluído!")
+    print(f"Nós explorados: {nos_explorados}")
+    
+    if melhor_solucao:
+        print(f"\nSolução ótima:")
+        print(f"Valor objetivo (desperdício): {melhor_valor:.2f}")
+        print(f"\nQuantidade de barras por padrão:")
+        for j in range(num_padroes):
+            if melhor_solucao[j] > 0.5:
+                print(f"  Padrão {j+1} {padroes[j]}: {int(round(melhor_solucao[j]))} barras")
+        print(f"\nTotal de barras utilizadas: {int(round(sum(melhor_solucao)))}")
+    else:
+        print("Nenhuma solução viável encontrada.")
+    
+
 
     resultado = {
         'status': status,
@@ -60,7 +145,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         'demandas': demandas,
         'tam_cortes': tam_cortes,
         'tam_barra': tam_barra,
-        'desperdicio_minimo': desperdicio_minimo
+        'desperdicio_minimo': melhor_valor
     }
 
     return resultado
