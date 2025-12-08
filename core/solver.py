@@ -25,7 +25,6 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
     
     nos_explorados = 0
 
-    infinity = solver.infinity()
 
     while fila:
         # Pega o próximo nó da fila 
@@ -33,6 +32,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         
         nos_explorados += 1
         solver = pywraplp.Solver.CreateSolver('GLOP')
+        infinity = solver.infinity()
         if not solver:
             continue
         
