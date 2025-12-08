@@ -4,7 +4,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
 
     num_padroes = len(padroes)
     num_itens = len(tam_cortes)
-    limite_superior = sum(demandas)
+    #limite_superior = sum(demandas)
 
     # Calcula desperdícios dos padrões
     desperdicios = []
@@ -25,6 +25,8 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
     
     nos_explorados = 0
 
+    infinity = solver.infinity()
+
     while fila:
         # Pega o próximo nó da fila 
         restricoes_adicionais = fila.pop() 
@@ -33,10 +35,11 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         solver = pywraplp.Solver.CreateSolver('GLOP')
         if not solver:
             continue
-
+        
+        #criar os padrões como variáveis.
         variaveis = []
         for j in range(num_padroes):
-            variaveis.append(solver.NumVar(0, limite_superior, f'x{j+1}'))
+            variaveis.append(solver.NumVar(0, infinity, f'x{j+1}'))
         
         # Função objetivo
         objetivo = solver.Objective()
@@ -63,17 +66,25 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         
         # Resolve o problema relaxado
         status = solver.Solve()
+
+
         # Poda por inviabilidade
+        #Onde deve ser implementado o log
+        # quando tem restrições que inviabilizam a solução.
         if status != pywraplp.Solver.OPTIMAL:
             continue
         
         valor_objetivo = objetivo.Value()
+        print(f"esse é o valor objetivo: {valor_objetivo}")
         
         # Poda por limitante
+        # se o valor encontrado é maior que o melhor valor, então é poda por qualidade.
+        #Onde deve ser implementado o log
         if valor_objetivo >= melhor_valor:
             continue
         
         # Verifica se a solução é inteira
+        #não ramifica se a soluçao foi inteira!
         solucao = [variaveis[j].solution_value() for j in range(num_padroes)]
         eh_inteira = True
         indice_fracionario = -1
@@ -81,11 +92,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
         
         for j in range(num_padroes):
             valor = solucao[j]
-            # Calcula a parte fracionária manualmente
-            parte_inteira = int(valor)
-            fracao = valor - parte_inteira
-            if fracao < 0:
-                fracao = -fracao
+            fracao = valor - int(valor) 
             
             if fracao > 1e-6:  # Tolerância para considerar não-inteiro
                 eh_inteira = False
@@ -95,13 +102,13 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
                     indice_fracionario = j
         
         if eh_inteira:
-            # Encontrou solução inteira viável
+            # Encontrou solução inteira
             if valor_objetivo < melhor_valor:
                 melhor_valor = valor_objetivo
-                melhor_solucao = solucao.copy()
+                melhor_solucao = solucao.copy() #salva os valores das variáveis da melhor solução.
                 print(f"Nova melhor solução encontrada! Valor: {melhor_valor:.2f}")
         else:
-            # Branching: cria dois novos nós
+            #pega o valor escolhido para ser o "fracionado"
             valor_fracionario = solucao[indice_fracionario]
             
             # Função floor: retorna a parte inteira inferior
@@ -109,6 +116,7 @@ def resolver_problema_corte(tam_barra, padroes, tam_cortes, demandas):
             # Função ceil: retorna a parte inteira superior
             ceil_valor = floor_valor + 1 if valor_fracionario > floor_valor else floor_valor
             
+            #vai passar os valores para os ramos.
             # Nó filho 1: x_j <= floor(valor_fracionario)
             novas_restricoes_floor = restricoes_adicionais.copy()
             novas_restricoes_floor.append((indice_fracionario, 'floor', floor_valor))
@@ -158,7 +166,7 @@ def exibir_modelo(resultado):
     demandas = resultado['demandas']
     tam_cortes = resultado['tam_cortes']
 
-    print("\n--- MODELO DE PROGRAMACAO LINEAR INTEIRA ---\n")
+    print("\n--- MODELO DE PROGRAMACAO LINEAR ---\n")
 
     print("Minimizar:")
     termos_fo = []
